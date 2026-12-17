@@ -107,6 +107,7 @@ class SalesExtremeShiftDay(BaseModel):
 class ShiftMonthKpi(BaseModel):
     shift_no: int
     total: str
+    pct: str | None = None
     avg: str | None = None
     filled_days: int
     best_day: SalesShiftExtremeDay | None = None
@@ -116,6 +117,7 @@ class ShiftMonthKpi(BaseModel):
 class ShiftYearKpi(BaseModel):
     shift_no: int
     total: str
+    pct: str | None = None
     avg: str | None = None
     filled_days: int
     best_month: ExtremeMonth | None = None

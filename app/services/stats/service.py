@@ -59,6 +59,12 @@ def _pct(current: Decimal, previous: Decimal) -> str | None:
     return _ratio((current - previous) / previous * Decimal("100"))
 
 
+def _share_pct(part: Decimal, total: Decimal) -> str | None:
+    if total == 0:
+        return None
+    return _ratio(part / total * Decimal("100"))
+
+
 def _as_date(value: Any) -> date:
     if isinstance(value, datetime):
         return value.date()
@@ -474,6 +480,7 @@ def _sales_kpis_month(
             {
                 "shift_no": n,
                 "total": _money(t),
+                "pct": _share_pct(t, total),
                 "avg": _money(t / Decimal(filled)) if filled else None,
                 "filled_days": filled,
                 "best_day": best_day,
@@ -916,6 +923,7 @@ def get_year_stats(
                 {
                     "shift_no": n,
                     "total": _money(t),
+                    "pct": _share_pct(t, sales_total),
                     "avg": _money(t / Decimal(filled)) if filled else None,
                     "filled_days": filled,
                     "best_month": best_m,
