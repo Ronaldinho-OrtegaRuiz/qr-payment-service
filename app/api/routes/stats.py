@@ -65,13 +65,52 @@ class ExtremeShiftDay(BaseModel):
     value: str
 
 
+class SalesStaffItem(BaseModel):
+    employee_id: int | None = None
+    employee: str
+
+
+class SalesDayShift(BaseModel):
+    shift_no: int
+    value: str | None = None
+    employee_id: int | None = None
+    employee: str
+
+
+class SalesExtremeDay(BaseModel):
+    date: date
+    value: str
+    shifts: list[SalesDayShift]
+    extra_t2: SalesStaffItem
+    extra_t3: SalesStaffItem
+
+
+class SalesShiftExtremeDay(BaseModel):
+    date: date
+    value: str
+    employee_id: int | None = None
+    employee: str
+    extra_t2: SalesStaffItem
+    extra_t3: SalesStaffItem
+
+
+class SalesExtremeShiftDay(BaseModel):
+    shift_no: int
+    date: date
+    value: str
+    employee_id: int | None = None
+    employee: str
+    extra_t2: SalesStaffItem
+    extra_t3: SalesStaffItem
+
+
 class ShiftMonthKpi(BaseModel):
     shift_no: int
     total: str
     avg: str | None = None
     filled_days: int
-    best_day: ExtremeDay | None = None
-    worst_day: ExtremeDay | None = None
+    best_day: SalesShiftExtremeDay | None = None
+    worst_day: SalesShiftExtremeDay | None = None
 
 
 class ShiftYearKpi(BaseModel):
@@ -81,8 +120,8 @@ class ShiftYearKpi(BaseModel):
     filled_days: int
     best_month: ExtremeMonth | None = None
     worst_month: ExtremeMonth | None = None
-    best_day: ExtremeDay | None = None
-    worst_day: ExtremeDay | None = None
+    best_day: SalesShiftExtremeDay | None = None
+    worst_day: SalesShiftExtremeDay | None = None
 
 
 class QrMonthKpis(BaseModel):
@@ -102,14 +141,14 @@ class QrMonthKpis(BaseModel):
 class SalesMonthKpis(BaseModel):
     total_value: str
     avg_value_per_day: str
-    min_day: ExtremeDay | None = None
-    max_day: ExtremeDay | None = None
+    min_day: SalesExtremeDay | None = None
+    max_day: SalesExtremeDay | None = None
     days_filled: int
     days_empty: int
     best_shift: ExtremeShift | None = None
     worst_shift: ExtremeShift | None = None
-    best_shift_day: ExtremeShiftDay | None = None
-    worst_shift_day: ExtremeShiftDay | None = None
+    best_shift_day: SalesExtremeShiftDay | None = None
+    worst_shift_day: SalesExtremeShiftDay | None = None
     by_shift: list[ShiftMonthKpi]
     vs_previous: VsPreviousDto
 
@@ -349,10 +388,10 @@ class SalesYearKpis(BaseModel):
     worst_month: ExtremeMonth | None = None
     best_shift: ExtremeShift | None = None
     worst_shift: ExtremeShift | None = None
-    best_day: ExtremeDay | None = None
-    worst_day: ExtremeDay | None = None
-    best_shift_day: ExtremeShiftDay | None = None
-    worst_shift_day: ExtremeShiftDay | None = None
+    best_day: SalesExtremeDay | None = None
+    worst_day: SalesExtremeDay | None = None
+    best_shift_day: SalesExtremeShiftDay | None = None
+    worst_shift_day: SalesExtremeShiftDay | None = None
     by_shift: list[ShiftYearKpi]
     vs_previous: VsPreviousDto
 

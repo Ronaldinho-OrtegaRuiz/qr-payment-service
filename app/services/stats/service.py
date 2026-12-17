@@ -19,6 +19,7 @@ from app.services.stats import repository as payments_repo
 ZERO = Decimal("0.00")
 CENT = Decimal("0.01")
 HUNDREDTH = Decimal("0.01")
+NO_ASIGNADO = "NO_ASIGNADO"
 
 STATS_SECTIONS = frozenset({"qr", "sales", "invoices", "employees", "compare"})
 
@@ -255,6 +256,101 @@ def _pick_shift_slot(
     return {"shift_no": shift_no, **point}
 
 
+@dataclass
+class StaffIndex:
+    assignments: dict[tuple[date, int], dict[str, Any]]
+    extras: dict[tuple[date, str], dict[str, Any]]
+
+
+def _staff_person(rec: dict[str, Any] | None) -> dict[str, Any]:
+    if not rec:
+        return {"employee_id": None, "employee": NO_ASIGNADO}
+    name = str(rec.get("employee") or "").strip()
+    if not name:
+        return {"employee_id": None, "employee": NO_ASIGNADO}
+    return {"employee_id": int(rec["employee_id"]), "employee": name}
+
+
+def load_staff_index(
+    settings: Settings,
+    *,
+    drogueria_id: int,
+    date_from: date,
+    date_to: date,
+) -> StaffIndex:
+    assignments: dict[tuple[date, int], dict[str, Any]] = {}
+    for row in schedule_repo.list_assignments(
+        settings,
+        drogueria_id=drogueria_id,
+        date_from=date_from,
+        date_to=date_to,
+    ):
+        assignments[(_as_date(row["work_date"]), int(row["shift_no"]))] = row
+    extras: dict[tuple[date, str], dict[str, Any]] = {}
+    for row in schedule_repo.list_extras(
+        settings,
+        drogueria_id=drogueria_id,
+        date_from=date_from,
+        date_to=date_to,
+    ):
+        extra_type = str(row.get("extra_type") or "t3")
+        extras[(_as_date(row["work_date"]), extra_type)] = row
+    return StaffIndex(assignments=assignments, extras=extras)
+
+
+def _day_extras(staff: StaffIndex, d: date) -> dict[str, Any]:
+    return {
+        "extra_t2": _staff_person(staff.extras.get((d, "t2"))),
+        "extra_t3": _staff_person(staff.extras.get((d, "t3"))),
+    }
+
+
+def _enrich_shift_point(
+    point: dict[str, Any] | None,
+    *,
+    shift_no: int,
+    staff: StaffIndex,
+) -> dict[str, Any] | None:
+    if point is None:
+        return None
+    d = _as_date(point["date"])
+    return {
+        **point,
+        "date": d,
+        **_staff_person(staff.assignments.get((d, shift_no))),
+        **_day_extras(staff, d),
+    }
+
+
+def _enrich_sales_day(
+    point: dict[str, Any] | None,
+    *,
+    buckets: dict[date, DayBucket],
+    shift_count: int,
+    staff: StaffIndex,
+) -> dict[str, Any] | None:
+    if point is None:
+        return None
+    d = _as_date(point["date"])
+    bucket = buckets.get(d)
+    shifts = []
+    for n in range(1, shift_count + 1):
+        amt = bucket.shifts.get(n) if bucket else None
+        shifts.append(
+            {
+                "shift_no": n,
+                "value": _money(amt) if amt is not None else None,
+                **_staff_person(staff.assignments.get((d, n))),
+            }
+        )
+    return {
+        **point,
+        "date": d,
+        "shifts": shifts,
+        **_day_extras(staff, d),
+    }
+
+
 def _extreme_shift_days(
     dates: list[date],
     buckets: dict[date, DayBucket],
@@ -331,6 +427,7 @@ def _sales_kpis_month(
     prev_buckets: dict[date, DayBucket],
     prev_kpi_dates: list[date],
     shift_count: int,
+    staff: StaffIndex,
 ) -> dict[str, Any]:
     divisor = len(kpi_dates) or 1
     total = ZERO
@@ -357,6 +454,12 @@ def _sales_kpis_month(
             prev_total += b.sales_total
 
     min_day, max_day = _extreme_days(kpi_dates, buckets, sales=True)
+    min_day = _enrich_sales_day(
+        min_day, buckets=buckets, shift_count=shift_count, staff=staff
+    )
+    max_day = _enrich_sales_day(
+        max_day, buckets=buckets, shift_count=shift_count, staff=staff
+    )
     worst_shift, best_shift = _extreme_shifts(shift_totals)
     by_shift = []
     best_slots: list[tuple[int, dict[str, Any]]] = []
@@ -365,6 +468,8 @@ def _sales_kpis_month(
         filled = shift_filled[n - 1]
         t = shift_totals[n - 1]
         worst_day, best_day = _extreme_shift_days(kpi_dates, buckets, n)
+        best_day = _enrich_shift_point(best_day, shift_no=n, staff=staff)
+        worst_day = _enrich_shift_point(worst_day, shift_no=n, staff=staff)
         by_shift.append(
             {
                 "shift_no": n,
@@ -484,6 +589,7 @@ def get_month_stats(
 
     pay: dict[date, DayBucket] = {}
     sales: dict[date, DayBucket] = {}
+    staff = StaffIndex(assignments={}, extras={})
     if need_qr:
         pay_rows = payments_repo.list_payments_in_range(
             settings,
@@ -500,6 +606,12 @@ def get_month_stats(
             date_to=window.last,
         )
         sales = _index_sales(sale_rows)
+        staff = load_staff_index(
+            settings,
+            drogueria_id=drogueria_id,
+            date_from=window.first,
+            date_to=window.last,
+        )
 
     invoices = None
     if need_inv:
@@ -539,7 +651,7 @@ def get_month_stats(
     )
     sales_kpis = (
         _sales_kpis_month(
-            sales, window.kpi_dates, sales, prev.kpi_dates, shift_count
+            sales, window.kpi_dates, sales, prev.kpi_dates, shift_count, staff
         )
         if need_sales
         else None
@@ -641,6 +753,7 @@ def get_year_stats(
 
     pay: dict[date, DayBucket] = {}
     sales: dict[date, DayBucket] = {}
+    staff = StaffIndex(assignments={}, extras={})
     if need_qr:
         pay_rows = payments_repo.list_payments_in_range(
             settings,
@@ -657,6 +770,12 @@ def get_year_stats(
             date_to=date(year, 12, 31),
         )
         sales = _index_sales(sale_rows)
+        staff = load_staff_index(
+            settings,
+            drogueria_id=drogueria_id,
+            date_from=date(year, 1, 1),
+            date_to=date(year, 12, 31),
+        )
 
     invoices = None
     if need_inv:
@@ -768,6 +887,18 @@ def get_year_stats(
         worst_day_total, best_day_total = _extreme_days(
             kpi_dates, sales, sales=True
         )
+        worst_day_total = _enrich_sales_day(
+            worst_day_total,
+            buckets=sales,
+            shift_count=shift_count,
+            staff=staff,
+        )
+        best_day_total = _enrich_sales_day(
+            best_day_total,
+            buckets=sales,
+            shift_count=shift_count,
+            staff=staff,
+        )
         worst_shift, best_shift = _extreme_shifts(shift_totals)
         by_shift = []
         best_slots: list[tuple[int, dict[str, Any]]] = []
@@ -779,6 +910,8 @@ def get_year_stats(
                 window.kpi_months, shift_month_vals[n - 1]
             )
             worst_day, best_day = _extreme_shift_days(kpi_dates, sales, n)
+            best_day = _enrich_shift_point(best_day, shift_no=n, staff=staff)
+            worst_day = _enrich_shift_point(worst_day, shift_no=n, staff=staff)
             by_shift.append(
                 {
                     "shift_no": n,
