@@ -57,7 +57,8 @@ class ScheduleExtraItem(BaseModel):
 class ScheduleDayDto(BaseModel):
     date: date
     shifts: list[ScheduleShiftItem]
-    extra: ScheduleExtraItem
+    extra_t2: ScheduleExtraItem
+    extra_t3: ScheduleExtraItem
 
 
 class ScheduleRangeDto(BaseModel):
@@ -76,17 +77,17 @@ class AssignBody(BaseModel):
 class ScheduleBatchItem(BaseModel):
     work_date: date
     shift_no: int | None = Field(default=None, ge=1, le=6)
-    extra: bool = False
+    extra_type: str | None = Field(default=None, pattern=r"^(t2|t3)$")
     employee_id: int | None = Field(default=None, ge=1)
 
     @model_validator(mode="after")
     def shift_or_extra(self) -> ScheduleBatchItem:
-        if self.extra:
+        if self.extra_type is not None:
             if self.shift_no is not None:
                 raise ValueError("extra items must not include shift_no")
             return self
         if self.shift_no is None:
-            raise ValueError("shift_no is required unless extra=true")
+            raise ValueError("shift_no is required unless extra_type is set")
         return self
 
 
@@ -201,12 +202,13 @@ async def put_schedule_batch(body: ScheduleBatchBody) -> ScheduleRangeDto:
 
 
 @router.put(
-    "/schedule/{drogueria_id}/{work_date}/extra",
+    "/schedule/{drogueria_id}/{work_date}/extra/{extra_type}",
     response_model=ScheduleDayDto,
 )
 async def put_schedule_extra(
     drogueria_id: Annotated[int, Path(ge=1)],
     work_date: date,
+    extra_type: Annotated[str, Path(pattern=r"^(t2|t3)$")],
     body: AssignBody,
 ) -> ScheduleDayDto:
     _db_or_503()
@@ -217,6 +219,7 @@ async def put_schedule_extra(
             drogueria_id=drogueria_id,
             work_date=work_date,
             employee_id=body.employee_id,
+            extra_type=extra_type,
         )
     except ScheduleError as e:
         raise _http(e) from e
@@ -228,12 +231,13 @@ async def put_schedule_extra(
 
 
 @router.delete(
-    "/schedule/{drogueria_id}/{work_date}/extra",
+    "/schedule/{drogueria_id}/{work_date}/extra/{extra_type}",
     response_model=ScheduleDayDto,
 )
 async def delete_schedule_extra(
     drogueria_id: Annotated[int, Path(ge=1)],
     work_date: date,
+    extra_type: Annotated[str, Path(pattern=r"^(t2|t3)$")],
 ) -> ScheduleDayDto:
     _db_or_503()
     try:
@@ -242,6 +246,7 @@ async def delete_schedule_extra(
             get_settings(),
             drogueria_id=drogueria_id,
             work_date=work_date,
+            extra_type=extra_type,
         )
     except ScheduleError as e:
         raise _http(e) from e

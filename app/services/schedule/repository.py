@@ -217,12 +217,12 @@ def list_extras(
     stmt = sql.SQL(
         """
         SELECT
-            x.id, x.drogueria_id, x.work_date,
+            x.id, x.drogueria_id, x.work_date, x.extra_type,
             x.employee_id, e.name AS employee
         FROM {} x
         JOIN {} e ON e.id = x.employee_id
         WHERE x.drogueria_id = %s AND x.work_date >= %s AND x.work_date <= %s
-        ORDER BY x.work_date ASC
+        ORDER BY x.work_date ASC, x.extra_type ASC
         """
     ).format(_extras_ident(), _employees_ident())
     with psycopg.connect(url) as conn:
@@ -237,20 +237,21 @@ def upsert_extra(
     drogueria_id: int,
     work_date: date,
     employee_id: int,
+    extra_type: str = "t3",
 ) -> dict[str, Any]:
     url = _require_url(settings)
     stmt = sql.SQL(
         """
-        INSERT INTO {} (drogueria_id, work_date, employee_id)
-        VALUES (%s, %s, %s)
-        ON CONFLICT (drogueria_id, work_date)
+        INSERT INTO {} (drogueria_id, work_date, employee_id, extra_type)
+        VALUES (%s, %s, %s, %s)
+        ON CONFLICT (drogueria_id, work_date, extra_type)
         DO UPDATE SET employee_id = EXCLUDED.employee_id
-        RETURNING id, drogueria_id, work_date, employee_id
+        RETURNING id, drogueria_id, work_date, employee_id, extra_type
         """
     ).format(_extras_ident())
     with psycopg.connect(url) as conn:
         with conn.cursor(row_factory=dict_row) as cur:
-            cur.execute(stmt, (drogueria_id, work_date, employee_id))
+            cur.execute(stmt, (drogueria_id, work_date, employee_id, extra_type))
             rec = cur.fetchone()
         conn.commit()
     if rec is None:
@@ -263,18 +264,19 @@ def delete_extra(
     *,
     drogueria_id: int,
     work_date: date,
+    extra_type: str = "t3",
 ) -> bool:
     url = _require_url(settings)
     stmt = sql.SQL(
         """
         DELETE FROM {}
-        WHERE drogueria_id = %s AND work_date = %s
+        WHERE drogueria_id = %s AND work_date = %s AND extra_type = %s
         RETURNING id
         """
     ).format(_extras_ident())
     with psycopg.connect(url) as conn:
         with conn.cursor(row_factory=dict_row) as cur:
-            cur.execute(stmt, (drogueria_id, work_date))
+            cur.execute(stmt, (drogueria_id, work_date, extra_type))
             rec = cur.fetchone()
         conn.commit()
     return rec is not None

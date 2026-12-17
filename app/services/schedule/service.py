@@ -136,12 +136,16 @@ def _apply_extra(
     drogueria_id: int,
     work_date: date,
     employee_id: int | None,
+    extra_type: str = "t3",
 ) -> None:
+    if extra_type not in ("t2", "t3"):
+        raise ScheduleError("invalid_extra_type", "extra_type must be 't2' or 't3'")
     if employee_id is None:
         repo.delete_extra(
             settings,
             drogueria_id=drogueria_id,
             work_date=work_date,
+            extra_type=extra_type,
         )
     else:
         repo.upsert_extra(
@@ -149,6 +153,7 @@ def _apply_extra(
             drogueria_id=drogueria_id,
             work_date=work_date,
             employee_id=employee_id,
+            extra_type=extra_type,
         )
 
 
@@ -184,12 +189,18 @@ def list_schedule_range(
         date_from=date_from,
         date_to=date_to,
     )
-    by_extra: dict[date, dict[str, Any]] = {}
+    by_extra_t2: dict[date, dict[str, Any]] = {}
+    by_extra_t3: dict[date, dict[str, Any]] = {}
     for row in extra_rows:
-        by_extra[_as_date(row["work_date"])] = {
+        d = _as_date(row["work_date"])
+        extra_data = {
             "employee_id": int(row["employee_id"]),
             "employee": row["employee"],
         }
+        if row.get("extra_type") == "t2":
+            by_extra_t2[d] = extra_data
+        else:
+            by_extra_t3[d] = extra_data
 
     days: list[dict[str, Any]] = []
     cursor = date_from
@@ -207,14 +218,19 @@ def list_schedule_range(
                     "employee": cell["employee"] if cell else None,
                 }
             )
-        ex = by_extra.get(cursor)
+        ex_t2 = by_extra_t2.get(cursor)
+        ex_t3 = by_extra_t3.get(cursor)
         days.append(
             {
                 "date": cursor,
                 "shifts": shifts,
-                "extra": {
-                    "employee_id": ex["employee_id"] if ex else None,
-                    "employee": ex["employee"] if ex else None,
+                "extra_t2": {
+                    "employee_id": ex_t2["employee_id"] if ex_t2 else None,
+                    "employee": ex_t2["employee"] if ex_t2 else None,
+                },
+                "extra_t3": {
+                    "employee_id": ex_t3["employee_id"] if ex_t3 else None,
+                    "employee": ex_t3["employee"] if ex_t3 else None,
                 },
             }
         )
@@ -297,6 +313,7 @@ def assign_extra(
     drogueria_id: int,
     work_date: date,
     employee_id: int,
+    extra_type: str = "t3",
 ) -> dict[str, Any]:
     _require_drogueria(settings, drogueria_id)
     if repo.get_employee(settings, employee_id) is None:
@@ -307,6 +324,7 @@ def assign_extra(
             drogueria_id=drogueria_id,
             work_date=work_date,
             employee_id=employee_id,
+            extra_type=extra_type,
         )
     except pg_errors.ForeignKeyViolation as e:
         raise ScheduleError("employee_not_found", "Employee not found") from e
@@ -320,6 +338,7 @@ def clear_extra(
     *,
     drogueria_id: int,
     work_date: date,
+    extra_type: str = "t3",
 ) -> dict[str, Any]:
     _require_drogueria(settings, drogueria_id)
     _apply_extra(
@@ -327,6 +346,7 @@ def clear_extra(
         drogueria_id=drogueria_id,
         work_date=work_date,
         employee_id=None,
+        extra_type=extra_type,
     )
     return _day_after_write(
         settings, drogueria_id=drogueria_id, work_date=work_date
@@ -348,7 +368,7 @@ def save_schedule_batch(
     dates: list[date] = []
     for i, item in enumerate(items):
         work_date = item["work_date"]
-        is_extra = bool(item.get("extra"))
+        extra_type = item.get("extra_type")
         employee_id = item.get("employee_id")
         try:
             if employee_id is not None and repo.get_employee(
@@ -358,7 +378,12 @@ def save_schedule_batch(
                     "employee_not_found",
                     f"Item {i + 1}: employee not found",
                 )
-            if is_extra:
+            if extra_type is not None:
+                if extra_type not in ("t2", "t3"):
+                    raise ScheduleError(
+                        "invalid_extra_type",
+                        f"Item {i + 1}: extra_type must be 't2' or 't3'",
+                    )
                 if item.get("shift_no") is not None:
                     raise ScheduleError(
                         "invalid_extra",
@@ -369,12 +394,13 @@ def save_schedule_batch(
                     drogueria_id=drogueria_id,
                     work_date=work_date,
                     employee_id=int(employee_id) if employee_id is not None else None,
+                    extra_type=extra_type,
                 )
             else:
                 if item.get("shift_no") is None:
                     raise ScheduleError(
                         "invalid_shift",
-                        f"Item {i + 1}: shift_no is required (or set extra=true)",
+                        f"Item {i + 1}: shift_no is required (or set extra_type)",
                     )
                 slot = _check_slot(drogueria_id, shift_count, int(item["shift_no"]))
                 _apply_slot(
