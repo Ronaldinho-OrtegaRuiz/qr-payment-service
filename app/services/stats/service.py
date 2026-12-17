@@ -200,13 +200,29 @@ def _index_sales(rows: list[dict[str, Any]]) -> dict[date, DayBucket]:
     return out
 
 
+def _day_fully_entered(bucket: DayBucket | None, shift_count: int) -> bool:
+    """True when every caja shift_no for the drogueria has an entered amount."""
+    if bucket is None or shift_count < 1:
+        return False
+    return all(n in bucket.shifts for n in range(1, shift_count + 1))
+
+
 def _extreme_days(
-    dates: list[date], buckets: dict[date, DayBucket], *, sales: bool
+    dates: list[date],
+    buckets: dict[date, DayBucket],
+    *,
+    sales: bool,
+    shift_count: int | None = None,
 ) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
     scored: list[tuple[date, Decimal]] = []
     for d in dates:
         b = buckets.get(d)
-        val = (b.sales_total if sales else (b.value if b else ZERO)) if b else ZERO
+        if sales:
+            if shift_count is not None and not _day_fully_entered(b, shift_count):
+                continue
+            val = b.sales_total if b else ZERO
+        else:
+            val = b.value if b else ZERO
         if val > 0:
             scored.append((d, val))
     if not scored:
@@ -361,10 +377,14 @@ def _extreme_shift_days(
     dates: list[date],
     buckets: dict[date, DayBucket],
     shift_no: int,
+    *,
+    shift_count: int,
 ) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
     scored: list[tuple[date, Decimal]] = []
     for d in dates:
         b = buckets.get(d)
+        if not _day_fully_entered(b, shift_count):
+            continue
         amt = b.shifts.get(shift_no) if b else None
         if amt is not None and amt > 0:
             scored.append((d, amt))
@@ -459,7 +479,9 @@ def _sales_kpis_month(
         if b:
             prev_total += b.sales_total
 
-    min_day, max_day = _extreme_days(kpi_dates, buckets, sales=True)
+    min_day, max_day = _extreme_days(
+        kpi_dates, buckets, sales=True, shift_count=shift_count
+    )
     min_day = _enrich_sales_day(
         min_day, buckets=buckets, shift_count=shift_count, staff=staff
     )
@@ -473,7 +495,9 @@ def _sales_kpis_month(
     for n in range(1, shift_count + 1):
         filled = shift_filled[n - 1]
         t = shift_totals[n - 1]
-        worst_day, best_day = _extreme_shift_days(kpi_dates, buckets, n)
+        worst_day, best_day = _extreme_shift_days(
+            kpi_dates, buckets, n, shift_count=shift_count
+        )
         best_day = _enrich_shift_point(best_day, shift_no=n, staff=staff)
         worst_day = _enrich_shift_point(worst_day, shift_no=n, staff=staff)
         by_shift.append(
@@ -892,7 +916,7 @@ def get_year_stats(
             for i in range((kpi_last - date(year, 1, 1)).days + 1)
         ]
         worst_day_total, best_day_total = _extreme_days(
-            kpi_dates, sales, sales=True
+            kpi_dates, sales, sales=True, shift_count=shift_count
         )
         worst_day_total = _enrich_sales_day(
             worst_day_total,
@@ -916,7 +940,9 @@ def get_year_stats(
             worst_m, best_m = _extreme_months(
                 window.kpi_months, shift_month_vals[n - 1]
             )
-            worst_day, best_day = _extreme_shift_days(kpi_dates, sales, n)
+            worst_day, best_day = _extreme_shift_days(
+                kpi_dates, sales, n, shift_count=shift_count
+            )
             best_day = _enrich_shift_point(best_day, shift_no=n, staff=staff)
             worst_day = _enrich_shift_point(worst_day, shift_no=n, staff=staff)
             by_shift.append(
