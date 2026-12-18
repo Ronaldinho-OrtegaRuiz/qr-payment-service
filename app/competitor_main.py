@@ -8,8 +8,11 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
+import os
 import threading
 from collections.abc import Callable
+from contextlib import asynccontextmanager
 from typing import Annotated
 
 from fastapi import FastAPI, Query, WebSocket, WebSocketDisconnect
@@ -20,10 +23,48 @@ from app.config import get_settings
 from app.services.competitors.gate import GATE, QUEUED_MSG, STARTED_MSG
 from app.services.competitors.runner import iter_competitor_slices, search_competitors
 
+logger = logging.getLogger(__name__)
+
+# Soft recycle so Chromium/Playwright state does not rot. Railway restarts the container.
+_RECYCLE_AFTER_SEC = max(0, int(os.environ.get("COMPETITOR_RECYCLE_SEC", str(6 * 3600))))
+_RECYCLE_IDLE_POLL_SEC = 15
+
+
+async def _recycle_when_idle() -> None:
+    if _RECYCLE_AFTER_SEC <= 0:
+        return
+    await asyncio.sleep(_RECYCLE_AFTER_SEC)
+    logger.warning(
+        "Competitor recycle armed after %ss; waiting until no search is active",
+        _RECYCLE_AFTER_SEC,
+    )
+    while True:
+        active, waiting = GATE.snapshot()
+        if not active and waiting == 0:
+            break
+        await asyncio.sleep(_RECYCLE_IDLE_POLL_SEC)
+    logger.warning("Competitor recycle: exiting process for Railway restart")
+    os._exit(0)
+
+
+@asynccontextmanager
+async def _lifespan(_app: FastAPI):
+    task = asyncio.create_task(_recycle_when_idle(), name="competitor-recycle")
+    try:
+        yield
+    finally:
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+
+
 app = FastAPI(
     title="Buscador precios competencia",
     description="Servicio aparte del de pagos. Scraping con Playwright.",
-    version="0.3.0",
+    version="0.3.1",
+    lifespan=_lifespan,
 )
 
 s = get_settings()
@@ -206,8 +247,6 @@ async def competitors_search_ws(websocket: WebSocket) -> None:
 
 
 if __name__ == "__main__":
-    import os
-
     import uvicorn
 
     uvicorn.run(
