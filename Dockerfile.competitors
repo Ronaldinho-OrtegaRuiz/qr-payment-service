@@ -4,6 +4,11 @@ WORKDIR /app
 ENV PYTHONUNBUFFERED=1
 ENV PYTHONDONTWRITEBYTECODE=1
 
+# Playwright's bundled Node driver needs libatomic1 before `playwright install` can run.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libatomic1 \
+    && rm -rf /var/lib/apt/lists/*
+
 COPY requirements-competitors.txt .
 RUN pip install --no-cache-dir -r requirements-competitors.txt \
     && playwright install --with-deps chromium
