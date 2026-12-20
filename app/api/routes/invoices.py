@@ -11,6 +11,7 @@ from fastapi import APIRouter, HTTPException, Path, Query
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.config import get_settings
+from app.services.stats.snapshots import touch_stats_snapshots
 from app.services.invoices.service import (
     InvoiceError,
     create_invoices_batch,
@@ -202,6 +203,7 @@ async def post_invoices(body: InvoiceBatchBody) -> list[InvoiceItem]:
         if str(e) == "missing_database_url":
             raise HTTPException(status_code=503, detail="Falta DATABASE_URL") from e
         raise
+    await asyncio.to_thread(touch_stats_snapshots, get_settings(), body.drogueria_id)
     return [InvoiceItem(**r) for r in rows]
 
 
@@ -244,4 +246,7 @@ async def patch_invoice(
         if str(e) == "missing_database_url":
             raise HTTPException(status_code=503, detail="Falta DATABASE_URL") from e
         raise
+    await asyncio.to_thread(
+        touch_stats_snapshots, get_settings(), int(row["drogueria_id"])
+    )
     return InvoiceItem(**row)

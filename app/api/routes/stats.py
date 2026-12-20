@@ -13,10 +13,9 @@ from app.config import get_settings
 from app.services.payments.repository import get_payments_timezone
 from app.services.stats.service import (
     StatsError,
-    get_month_stats,
-    get_year_stats,
     normalize_stats_sections,
 )
+from app.services.stats.snapshots import get_cached_month_stats, get_cached_year_stats
 from app.services.nequi.stats import get_nequi_month_stats, get_nequi_year_stats
 
 router = APIRouter(tags=["stats"])
@@ -518,7 +517,7 @@ async def get_stats(
         if period == "month":
             m = month if month is not None else today.month
             payload = await asyncio.to_thread(
-                get_month_stats,
+                get_cached_month_stats,
                 settings,
                 drogueria_id=drogueria_id,
                 year=y,
@@ -527,7 +526,7 @@ async def get_stats(
             )
             return MonthStatsDto(**payload)
         payload = await asyncio.to_thread(
-            get_year_stats,
+            get_cached_year_stats,
             settings,
             drogueria_id=drogueria_id,
             year=y,

@@ -23,6 +23,7 @@ from app.services.schedule.service import (
     rename_employee,
     save_schedule_batch,
 )
+from app.services.stats.snapshots import touch_all_stats_snapshots, touch_stats_snapshots
 
 router = APIRouter(tags=["schedule"])
 
@@ -154,6 +155,7 @@ async def patch_employee(
         if str(e) == "missing_database_url":
             raise HTTPException(status_code=503, detail="Falta DATABASE_URL") from e
         raise
+    await asyncio.to_thread(touch_all_stats_snapshots, get_settings())
     return EmployeeItem(**row)
 
 
@@ -198,6 +200,7 @@ async def put_schedule_batch(body: ScheduleBatchBody) -> ScheduleRangeDto:
         if str(e) == "missing_database_url":
             raise HTTPException(status_code=503, detail="Falta DATABASE_URL") from e
         raise
+    await asyncio.to_thread(touch_stats_snapshots, get_settings(), body.drogueria_id)
     return ScheduleRangeDto(**payload)
 
 
@@ -227,6 +230,7 @@ async def put_schedule_extra(
         if str(e) == "missing_database_url":
             raise HTTPException(status_code=503, detail="Falta DATABASE_URL") from e
         raise
+    await asyncio.to_thread(touch_stats_snapshots, get_settings(), drogueria_id)
     return ScheduleDayDto(**day)
 
 
@@ -254,6 +258,7 @@ async def delete_schedule_extra(
         if str(e) == "missing_database_url":
             raise HTTPException(status_code=503, detail="Falta DATABASE_URL") from e
         raise
+    await asyncio.to_thread(touch_stats_snapshots, get_settings(), drogueria_id)
     return ScheduleDayDto(**day)
 
 
@@ -283,6 +288,7 @@ async def put_schedule_cell(
         if str(e) == "missing_database_url":
             raise HTTPException(status_code=503, detail="Falta DATABASE_URL") from e
         raise
+    await asyncio.to_thread(touch_stats_snapshots, get_settings(), drogueria_id)
     return ScheduleDayDto(**day)
 
 
@@ -310,4 +316,5 @@ async def delete_schedule_cell(
         if str(e) == "missing_database_url":
             raise HTTPException(status_code=503, detail="Falta DATABASE_URL") from e
         raise
+    await asyncio.to_thread(touch_stats_snapshots, get_settings(), drogueria_id)
     return ScheduleDayDto(**day)

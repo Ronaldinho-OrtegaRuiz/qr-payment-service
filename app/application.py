@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import threading
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -17,6 +18,7 @@ from app.middleware.bearer_auth import setup_bearer_auth_middleware
 from app.services.payments.monitor import payment_monitor_loop
 from app.services.payments.monitor_state import PaymentMonitorState
 from app.services.payments.ws_hub import PaymentWsHub
+from app.services.stats.snapshots import warm_current_stats_snapshots
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -52,6 +54,13 @@ async def lifespan(app: FastAPI):
         logger.info(
             "Monitor de pagos desactivado (PAYMENTS_MONITOR_ENABLED / DATABASE_URL / Gmail)."
         )
+    if s.database_url.strip():
+        threading.Thread(
+            target=warm_current_stats_snapshots,
+            args=(s,),
+            name="stats-snapshot-warm",
+            daemon=True,
+        ).start()
     yield
     stop.set()
     if task:

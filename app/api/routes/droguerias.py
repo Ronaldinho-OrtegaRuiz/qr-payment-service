@@ -17,6 +17,7 @@ from app.services.sales.service import (
     set_shift_count,
 )
 from app.services.schedule.slots import schedule_count
+from app.services.stats.snapshots import touch_stats_snapshots
 
 router = APIRouter(tags=["droguerias"])
 
@@ -78,6 +79,7 @@ async def patch_drogueria_shift_count(
         if str(e) == "missing_database_url":
             raise HTTPException(status_code=503, detail="Falta DATABASE_URL") from e
         raise
+    await asyncio.to_thread(touch_stats_snapshots, settings, drogueria_id)
     return DrogueriaItem(
         **row,
         schedule_count=schedule_count(int(row["id"]), int(row["shift_count"])),

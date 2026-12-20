@@ -19,6 +19,7 @@ from app.services.payments.repository import (
     mail_entry_to_row,
 )
 from app.services.payments.ws_hub import PaymentWsHub
+from app.services.stats.snapshots import touch_stats_snapshots
 
 logger = logging.getLogger(__name__)
 
@@ -88,6 +89,11 @@ async def run_payment_poll_round(
                     logger.info("Pago nuevo: %s", saved.get("message_id"))
                     new_payments.append(saved)
                     await hub.broadcast_new_payment(saved)
+                    await asyncio.to_thread(
+                        touch_stats_snapshots,
+                        settings,
+                        int(saved["drogueria_id"]),
+                    )
 
             if new_payments:
                 message = f"Se registraron {len(new_payments)} pago(s) nuevo(s)."

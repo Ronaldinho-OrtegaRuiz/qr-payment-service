@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 
 from app.config import get_settings
 from app.services.sales.service import SalesError, list_sales_range, save_shift_amount
+from app.services.stats.snapshots import touch_stats_snapshots
 
 router = APIRouter(tags=["sales"])
 
@@ -99,4 +100,5 @@ async def put_shift_sale(
         if str(e) == "missing_database_url":
             raise HTTPException(status_code=503, detail="Falta DATABASE_URL") from e
         raise
+    await asyncio.to_thread(touch_stats_snapshots, settings, drogueria_id)
     return DaySalesDto(**day)
